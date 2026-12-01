@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Secrets - never commit API keys
+.env
+.env.*
+!.env.example
+
+# Generated cases contain hidden solutions - keep them local
+server/data/
+!server/data/.gitkeep
+
+# Logs / OS noise
+*.log
+.DS_Store
+Thumbs.db
+
+# Test artefacts
+tests/screenshots/
+coverage/
+.vercel

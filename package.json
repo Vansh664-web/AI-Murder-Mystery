@@ -1,0 +1,38 @@
+{
+  "name": "ai-murder-mystery",
+  "version": "2.0.0",
+  "description": "AI Murder Mystery - a professional cinematic detective web game with 4 difficulty levels, suspect interrogation, and AI-powered cases.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test tests/api.test.js",
+    "test:ui": "node tests/ui.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vansh664-web/AI-Murder-Mystery.git"
+  },
+  "keywords": [
+    "murder-mystery",
+    "gemini",
+    "game",
+    "detective"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Vansh664-web/AI-Murder-Mystery/issues"
+  },
+  "homepage": "https://github.com/Vansh664-web/AI-Murder-Mystery#readme",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.19.0"
+  }
+}
