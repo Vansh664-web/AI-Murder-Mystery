@@ -52,6 +52,7 @@
       ["briefing", "Briefing"],
       ["suspects", "Suspects", c.suspects.length],
       ["evidence", "Evidence", c.clues.length],
+      ["board", "Board"],
     ];
     if (!solved) items.push(["interrogation", "Interrogation"]);
     if (!solved) items.push(["accuse", "Accuse"]);
@@ -437,8 +438,8 @@
     const b = result.breakdown || {};
     const solution = result.solution || {};
     const win = result.correct;
-    return `<div class="accusation-wrap">
-      <div class="result-hero ${win ? "win" : "loss"}">
+    return `<div class="accusation-wrap verdict-reveal">
+      <div class="result-hero ${win ? "win victory-flash" : "loss defeat-flash"}">
         <div>
           <p class="result-kicker">${win ? "Case closed" : "Case closed · wrong person"}</p>
           <h2 class="result-title">${esc(result.verdict)}</h2>
@@ -467,7 +468,7 @@
         <div>
           <section class="panel">
             <p class="panel-label">${icon("gavel", 12)} The full answer</p>
-            <div class="killer-line">
+            <div class="killer-line killer-stamp">
               ${avatar(solution.killer || { id: "k", name: "?" })}
               <div><strong>${esc(solution.killer?.name)}</strong><span>${esc(solution.killer?.role)} · the killer</span></div>
             </div>
@@ -483,7 +484,7 @@
               <h3>The clue chain</h3>
               <ol class="evidence-chain">
                 ${(solution.evidenceChain || [])
-                  .map((link) => `<li><div><strong>${esc(link.title)}</strong><span>${esc(link.proves)}</span></div></li>`)
+                  .map((link, i) => `<li class="clue-link-pulse" style="--d:${i * 120}ms"><div><strong>${esc(link.title)}</strong><span>${esc(link.proves)}</span></div></li>`)
                   .join("")}
               </ol>
             </div>
@@ -529,6 +530,73 @@
     </div>`;
   }
 
+  function board(c) {
+    const links = MM.loadBoard(c.id);
+    const activeId = MM.state.boardSuspectId || (c.suspects[0] ? c.suspects[0].id : null);
+    const activeSuspect = c.suspects.find((s) => s.id === activeId) || c.suspects[0];
+    const contradictions = MM.contradictionHints(c);
+    const linkedToActive = new Set((links[activeSuspect?.id] || []));
+    const clueById = Object.fromEntries((c.clues || []).map((cl) => [cl.id, cl]));
+
+    const suspectCards = c.suspects.map((s) => {
+      const ids = Array.isArray(links[s.id]) ? links[s.id] : [];
+      const linkedClues = ids.map((id) => clueById[id]).filter(Boolean);
+      return `<button class="suspect-row ${activeSuspect && activeSuspect.id === s.id ? "on" : ""}" type="button" data-board-suspect="${esc(s.id)}" aria-pressed="${activeSuspect && activeSuspect.id === s.id}">
+        ${avatar(s)}
+        <span class="row-text"><strong>${esc(s.name)}</strong><span>${esc(ids.length)} linked clue${ids.length === 1 ? "" : "s"}</span></span>
+      </button>
+      <div class="board-links-mini">${linkedClues.length ? linkedClues.map((cl) => `<span class="chip">${esc(cl.title)}</span>`).join("") : `<span class="muted" style="font-size:.72rem">No clues linked yet</span>`}</div>`;
+    }).join("");
+
+    const evidenceRows = (c.clues || []).map((clue) => {
+      const linked = linkedToActive.has(clue.id);
+      return `<div class="board-evidence-row ${linked ? "linked" : ""}">
+        <div><strong>${esc(clue.title)}</strong><span>${esc(clue.location)}</span></div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="board-link" data-clue="${esc(clue.id)}" data-suspect="${esc(activeSuspect?.id || "")}" ${activeSuspect ? "" : "disabled"}>
+          ${linked ? "Unlink" : "Link"}
+        </button>
+      </div>`;
+    }).join("");
+
+    return `<div class="case-grid">
+      <div>
+        <section class="panel">
+          <div class="panel-head">
+            <div><p class="panel-label">${icon("search", 12)} Investigation board</p><h2>Connect clues to suspects.</h2><p>This is your theory board. Link evidence to suspects to track your case. It does not accuse anyone.</p></div>
+          </div>
+          <div class="board-layout">
+            <aside class="board-suspects">
+              <div class="suspect-list-head">${icon("users", 12)} Suspects</div>
+              <div class="board-suspect-list">${suspectCards}</div>
+            </aside>
+            <div class="board-evidence">
+              <div class="suspect-list-head">${icon("evidence", 12)} Clues for ${esc(activeSuspect?.name || "suspect")}</div>
+              <div class="board-evidence-list">${evidenceRows}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><p class="panel-label">${icon("clock", 12)} Timeline reconstruction</p><h2>Rebuild the night.</h2><p>Compare public alibis with the known timeline. Write your own reconstruction in notes.</p></div></div>
+          <ol class="timeline">${(c.timeline || []).map((entry) => `<li><time>${esc(entry.time)}</time><p>${esc(entry.event)}</p></li>`).join("")}</ol>
+        </section>
+      </div>
+      <aside>
+        <section class="panel">
+          <p class="panel-label">${icon("alert", 12)} Contradiction hints</p>
+          <p class="muted" style="font-size:.8rem;margin:0 0 10px">These hints are based on public case info only. They never reveal the killer.</p>
+          <ul class="feedback-list">${contradictions.length ? contradictions.map((h) => `<li>${icon("search", 13)}<span><b>${esc(h.suspect)}:</b> ${esc(h.text.replace(h.suspect + "'s", "Their"))}</span></li>`).join("") : `<li>${icon("check", 13)}<span>No obvious public contradictions detected yet. Keep questioning suspects.</span></li>`}</ul>
+        </section>
+        <section class="panel">
+          <p class="panel-label">${icon("notebook", 12)} Detective notebook</p>
+          <p class="muted" style="font-size:.78rem;margin:0 0 10px">Your theory, contradictions, and timeline notes (saved locally).</p>
+          <textarea id="case-notes" class="notes-input" rows="10" maxlength="5000" placeholder="Suspects:\n- \n\nContradictions:\n- \n\nEvidence links:\n- \n\nMy theory:\n- ">${esc(MM.loadNotes(c.id))}</textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn btn-ghost btn-sm" type="button" data-action="save-notes">${icon("check", 14)} Save notes</button></div>
+        </section>
+      </aside>
+    </div>`;
+  }
+
   MM.views.caseShell = function caseShell(c) {
     let content = "";
     switch (MM.state.tab) {
@@ -537,6 +605,9 @@
         break;
       case "evidence":
         content = evidence(c);
+        break;
+      case "board":
+        content = board(c);
         break;
       case "interrogation":
         content = interrogation(c);

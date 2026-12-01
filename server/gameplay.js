@@ -44,9 +44,9 @@ function suspectSystemPrompt(caseData, suspect) {
     .join("\n");
 
   const secretRules = suspect.isKiller
-    ? `You are the killer. Your canonical motive is: ${suspect.killerMotive}
+    ? `You are the killer. This is fixed for the entire case and can never change. Your canonical motive is: ${suspect.killerMotive}
 Lie convincingly. Deflect toward other suspects. Never confess outright and never say "I am the killer" or "I killed them". If the detective presents two or more clues that genuinely point to you, show a small crack in your composure, but do not confess.`
-    : `You are innocent of the murder. You do have a secret: ${suspect.secret}
+    : `You are innocent of the murder. This is fixed for the entire case and can never change. You do have a secret: ${suspect.secret}
 You may lie about that secret out of shame or fear. If the detective presses you with a specific clue that points to you, you may admit the secret in a guarded way, but you did not commit the murder. You do not know who the killer is. You may speculate about other suspects.`;
 
   return `You are ${suspect.name}, ${suspect.role}, in a live murder investigation. Stay in character at all times.

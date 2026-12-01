@@ -272,12 +272,13 @@
           `<div class="loading-line ${index === 0 ? "on" : ""}" data-loading-line="${index}"><span class="dot"></span>${esc(line)}</div>`
       )
       .join("");
-    return `<div class="state-screen">
+    return `<div class="state-screen loading-screen">
       <div class="state-inner">
         <div class="loader">${icon("fingerprint", 36)}</div>
         <p class="eyebrow">${esc(opts.eyebrow || "Preparing the investigation")}</p>
         <h1 class="state-title">${esc(opts.title || "Building your case file")}</h1>
         <p class="state-copy">${esc(opts.copy || "Writing suspects, planting clues and locking the killer before you see a single page. This usually takes a few seconds.")}</p>
+        <div class="loading-bar"><i></i></div>
         <div class="loading-lines">${lines}</div>
         <p class="loading-note">${esc(opts.note || "The real answer is kept secret on the server until you finish the case.")}</p>
         <div class="loading-cancel"><button class="btn btn-ghost btn-sm" type="button" data-go="#/levels">Cancel</button></div>

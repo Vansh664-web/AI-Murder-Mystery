@@ -10,6 +10,28 @@
   MM.state.accusedClues = new Set();
   MM.state.chatTyping = false;
 
+  let revealObserver = null;
+  function initRevealAnimations() {
+    if (revealObserver) { revealObserver.disconnect(); revealObserver = null; }
+    const reduce = !MM.settings.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const targets = app.querySelectorAll(".suspect-card, .evidence-card, .difficulty-card, .step-card, .breakdown-card, .panel, .solution-block, .archive-row, .level-teaser button");
+    if (reduce) { targets.forEach((el) => el.classList.add("is-visible")); return; }
+    targets.forEach((el, i) => {
+      if (el.classList.contains("reveal-card") || el.classList.contains("is-visible")) return;
+      el.classList.add("reveal-card");
+      el.style.transitionDelay = `${Math.min(i % 6, 6) * 45}ms`;
+    });
+    revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -40px 0px" });
+    app.querySelectorAll(".reveal-card:not(.is-visible)").forEach((el) => revealObserver.observe(el));
+  }
+
   function render(html, options) {
     const opts = options || {};
     if (loadingTimer) {
@@ -17,6 +39,12 @@
       loadingTimer = null;
     }
     app.innerHTML = html;
+    const rootEl = app.firstElementChild;
+    const reduce = !MM.settings.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (rootEl && !reduce) {
+      rootEl.classList.add("view-enter");
+      if (rootEl.classList.contains("case-shell")) rootEl.classList.add("case-file-open");
+    }
     if (opts.scroll === "top") {
       const root = document.documentElement;
       const previous = root.style.scrollBehavior;
@@ -29,6 +57,8 @@
       const node = document.querySelector(opts.focus);
       if (node) node.focus({ preventScroll: true });
     }
+    // allow layout before observing
+    requestAnimationFrame(() => initRevealAnimations());
   }
 
   function scrollChat() {
@@ -104,6 +134,7 @@
 
     if (route.name === "home") {
       MM.state.caseData = null;
+      MM.audio.bgStop();
       setDocumentTitle();
       if (!MM.state.difficulties.length) {
         render(MM.views.loading({ title: "Opening the agency", copy: "Loading case levels and the archive.", lines: ["Checking the server", "Loading levels", "Opening the archive"] }));
@@ -121,6 +152,7 @@
 
     if (route.name === "levels") {
       MM.state.caseData = null;
+      MM.audio.bgStop();
       setDocumentTitle();
       if (!MM.state.difficulties.length) {
         render(MM.views.loading({ title: "Loading the levels", copy: "Fetching the four investigation configurations.", lines: ["Checking the server", "Loading levels"] }));
@@ -143,6 +175,7 @@
 
     if (route.name === "archive") {
       MM.state.caseData = null;
+      MM.audio.bgStop();
       setDocumentTitle();
       render(MM.views.loading({ title: "Opening the archive", copy: "Collecting your case files.", lines: ["Reading the index", "Checking case status"] }));
       animateLoading();
@@ -161,6 +194,7 @@
 
   async function openCase(id, requestedTab) {
     setDocumentTitle();
+    MM.audio.caseLoading();
     render(MM.views.loading({ eyebrow: "Case file", title: "Opening the file", copy: "Verifying the case, restoring your progress and loading the evidence.", lines: ["Verifying case integrity", "Loading the briefing", "Restoring your progress", "Opening the file"] }));
     animateLoading();
     try {
@@ -178,7 +212,7 @@
       if (caseData.status === "solved" && ["interrogation", "accuse"].includes(MM.state.tab)) {
         MM.setTab("verdict");
       }
-      if (!["briefing", "suspects", "evidence", "interrogation", "accuse", "verdict"].includes(MM.state.tab)) {
+      if (!["briefing", "suspects", "evidence", "board", "interrogation", "accuse", "verdict"].includes(MM.state.tab)) {
         MM.setTab("briefing");
       }
       if (MM.state.tab === "interrogation" && !MM.state.suspectId && caseData.suspects.length) {
@@ -186,9 +220,13 @@
       }
       setDocumentTitle();
       renderCase({ scroll: "top" });
+      MM.audio.caseOpen();
+      if (caseData.status === "solved") MM.audio.bgStop(); else MM.audio.bgStart();
       await loadTranscripts(caseData);
     } catch (error) {
       MM.state.caseData = null;
+      MM.audio.bgStop();
+      MM.audio.danger();
       render(MM.views.error(error.message, { eyebrow: "Case file", title: "The file would not open." }));
     }
   }
@@ -236,6 +274,8 @@
   async function startCase(difficultyId, label) {
     const difficulty = MM.state.difficulties.find((entry) => entry.id === difficultyId);
     const name = label || (difficulty ? difficulty.name : "case");
+    MM.audio.bgStop();
+    MM.audio.caseLoading();
     render(
       MM.views.loading({
         eyebrow: "Generating a new case",
@@ -263,6 +303,7 @@
       MM.navigate(`#/case/${encodeURIComponent(data.case.id)}`);
       refreshArchive();
     } catch (error) {
+      MM.audio.danger();
       render(
         MM.views.error(error.message, {
           eyebrow: "Case generation failed",
@@ -383,7 +424,12 @@
       MM.setTab("verdict");
       MM.state.transcripts = MM.state.transcripts || {};
       MM.recordSolve(response.case, response.result);
-      if (response.result && response.result.correct) MM.audio.success(); else MM.audio.reveal();
+      MM.audio.bgStop();
+      MM.audio.reveal();
+      setTimeout(() => {
+        if (response.result && response.result.correct) MM.audio.victory();
+        else MM.audio.defeat();
+      }, 900);
       setDocumentTitle();
       renderCase({ scroll: "top" });
       refreshArchive();
@@ -426,6 +472,8 @@
       MM.state.suspectId = c.suspects[0].id;
     }
     MM.setTab(tab);
+    if (tab === "evidence") MM.audio.evidence();
+    if (tab === "interrogation") MM.audio.interrogate();
     renderCase({ scroll: "top" });
     if (tab === "interrogation" && MM.state.suspectId) {
       ensureTranscript(c, MM.state.suspectId);
@@ -439,37 +487,58 @@
   function openSettings() {
     const ai = MM.state.health && MM.state.health.ai ? MM.state.health.ai : {};
     const configured = !!ai.configured;
+    const s = MM.settings;
+    const pct = (v) => Math.round((Number(v) || 0) * 100);
     MM.modal(`
       <button class="modal-close" type="button" data-action="close-modal" aria-label="Close">${MM.icon("close", 16)}</button>
       <p class="eyebrow">Settings</p>
-      <h3>Professional case controls</h3>
-      <p>Configure the experience. API keys stay on the server and are never exposed in the browser.</p>
+      <h3>Case controls</h3>
+      <p>Audio, visuals, and game preferences. API keys stay on the server only.</p>
       <div class="settings-list">
         <div class="setting-row"><div><strong>AI engine</strong><span>${configured ? `Gemini configured (${MM.esc(ai.model || "default")})` : "Local simulation mode"}</span></div><span class="status-pill ${configured ? "" : "local"}"><span class="status-dot"></span>${configured ? "Live" : "Local"}</span></div>
-        <div class="setting-row"><div><strong>Sound effects</strong><span>Subtle interface audio cues</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="toggle-sound">${MM.settings.sound ? "On" : "Off"}</button></div>
+        <div class="setting-row"><div><strong>Audio</strong><span>Master mute/unmute</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="toggle-mute">${s.muted ? "Muted" : "On"}</button></div>
+        <div class="setting-row setting-row-col"><div class="setting-row-top"><div><strong>Master volume</strong><span>Overall audio level</span></div><span class="chip"><b data-vol-label="master">${pct(s.masterVolume)}%</b></span></div><input class="vol-slider" type="range" min="0" max="100" value="${pct(s.masterVolume)}" data-setting="masterVolume"></div>
+        <div class="setting-row setting-row-col"><div class="setting-row-top"><div><strong>Music volume</strong><span>Background suspense music</span></div><span class="chip"><b data-vol-label="music">${pct(s.musicVolume)}%</b></span></div><input class="vol-slider" type="range" min="0" max="100" value="${pct(s.musicVolume)}" data-setting="musicVolume"></div>
+        <div class="setting-row setting-row-col"><div class="setting-row-top"><div><strong>SFX volume</strong><span>Buttons, clues, verdicts</span></div><span class="chip"><b data-vol-label="sfx">${pct(s.sfxVolume)}%</b></span></div><input class="vol-slider" type="range" min="0" max="100" value="${pct(s.sfxVolume)}" data-setting="sfxVolume"></div>
         <div class="setting-row"><div><strong>Animations</strong><span>Cinematic transitions and reveals</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="toggle-animations">${MM.settings.animations ? "On" : "Off"}</button></div>
-        <div class="setting-row"><div><strong>App</strong><span>AI Murder Mystery</span></div><span class="chip"><b>v2</b></span></div>
       </div>
       <div class="modal-actions"><button class="btn btn-primary btn-sm" type="button" data-action="close-modal">Done</button></div>
     `);
   }
 
   function openStats() {
-    const s = MM.stats || { solved: 0, totalScore: 0, bestScore: 0, history: [] };
+    const s = MM.stats || { solved: 0, totalScore: 0, bestScore: 0, history: [], byDifficulty: {}, achievements: {} };
     const avg = s.solved ? Math.round(s.totalScore / s.solved) : 0;
-    const rows = (s.history || []).slice(0, 8).map((h) => `
+    const rows = (s.history || []).slice(0, 6).map((h) => `
       <div class="archive-row"><div class="archive-main"><strong>${MM.esc(h.title || "Case")}</strong><span>${MM.esc(h.difficulty || "case")} · ${h.correct ? "Correct" : "Incorrect"} · ${MM.esc(MM.timeAgo(h.at))}</span></div><span class="badge ${h.correct ? "solved" : ""}">${MM.esc(h.score)}/100</span></div>
     `).join("") || `<div class="empty-state" style="padding:18px"><p>No solved cases yet.</p></div>`;
+
+    const diffOrder = ["rookie","junior","senior","master"];
+    const diffReport = diffOrder.map((d) => {
+      const ds = (s.byDifficulty || {})[d] || { solved: 0, totalScore: 0 };
+      const davg = ds.solved ? Math.round(ds.totalScore / ds.solved) : 0;
+      const label = d.charAt(0).toUpperCase() + d.slice(1);
+      return `<div class="progress-row"><span>${label}</span><b>${ds.solved} solved · avg ${davg}</b></div>`;
+    }).join("");
+
+    const ach = (MM.achievementDefs || []).map((a) => {
+      const got = !!(s.achievements || {})[a.id];
+      return `<div class="chip" style="${got ? "border-color:rgba(201,162,74,.35);color:var(--gold-soft)" : "opacity:.55"}">${got ? MM.icon("trophy", 12) : MM.icon("lock", 12)} <b>${MM.esc(a.name)}</b></div>`;
+    }).join("");
+
     MM.modal(`
       <button class="modal-close" type="button" data-action="close-modal" aria-label="Close">${MM.icon("close", 16)}</button>
-      <p class="eyebrow">Detective record</p>
+      <p class="eyebrow">Detective profile</p>
       <h3>${MM.esc(MM.rankTitle())}</h3>
+      <p style="color:var(--muted);font-size:.85rem;margin:-4px 0 14px">Your investigation record, ranking, and achievements.</p>
       <div class="stats-grid">
         <div class="diff-stat"><span>Solved</span><strong>${MM.esc(s.solved || 0)}</strong></div>
         <div class="diff-stat"><span>Average</span><strong>${MM.esc(avg)}</strong></div>
         <div class="diff-stat"><span>Best</span><strong>${MM.esc(s.bestScore || 0)}</strong></div>
       </div>
-      <div class="archive-list" style="margin-top:14px">${rows}</div>
+      <section style="margin-top:16px"><p class="panel-label">${MM.icon("evidence", 12)} Performance report</p><div class="progress-list" style="margin-top:8px">${diffReport}</div></section>
+      <section style="margin-top:16px"><p class="panel-label">${MM.icon("trophy", 12)} Achievements</p><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${ach || '<span class="muted">No achievements yet.</span>'}</div></section>
+      <section style="margin-top:16px"><p class="panel-label">${MM.icon("clock", 12)} Recent cases</p><div class="archive-list" style="margin-top:8px">${rows}</div></section>
       <div class="modal-actions"><button class="btn btn-primary btn-sm" type="button" data-action="close-modal">Close</button></div>
     `);
   }
@@ -484,6 +553,13 @@
   /* ---------------------------------------------------------------------- */
   /* Events                                                                 */
   /* ---------------------------------------------------------------------- */
+
+  document.addEventListener("click", (event) => {
+    const interactive = event.target.closest("button, a.btn, .tab, .suspect-row, .question-chip, .filter-btn, .difficulty-card, .level-teaser button, .archive-row a");
+    if (interactive && !interactive.disabled && interactive.getAttribute("aria-disabled") !== "true") {
+      MM.audio.click();
+    }
+  }, { capture: true });
 
   document.addEventListener("click", (event) => {
     const go = event.target.closest("[data-go]");
@@ -510,6 +586,14 @@
     const filter = event.target.closest("[data-filter]");
     if (filter) {
       MM.evidenceFilter = filter.getAttribute("data-filter");
+      renderCase({ scroll: "keep" });
+      return;
+    }
+
+    const boardSuspect = event.target.closest("[data-board-suspect]");
+    if (boardSuspect) {
+      MM.state.boardSuspectId = boardSuspect.getAttribute("data-board-suspect");
+      MM.audio.click();
       renderCase({ scroll: "keep" });
       return;
     }
@@ -542,6 +626,7 @@
       startCase(action.getAttribute("data-difficulty"));
     } else if (name === "open-interrogation") {
       MM.audio.click();
+      MM.audio.interrogate();
       selectSuspect(action.getAttribute("data-suspect"));
     } else if (name === "flag-suspect") {
       MM.audio.click();
@@ -557,10 +642,11 @@
       openStats();
     } else if (name === "close-modal") {
       MM.closeModal();
-    } else if (name === "toggle-sound") {
-      MM.settings.sound = !MM.settings.sound;
+    } else if (name === "toggle-mute" || name === "toggle-sound") {
+      MM.settings.muted = !MM.settings.muted;
+      MM.settings.sound = !MM.settings.muted;
       MM.saveSettings();
-      if (MM.settings.sound) MM.audio.click();
+      if (!MM.settings.muted) { MM.audio.unlock(); MM.audio.click(); }
       openSettings();
     } else if (name === "toggle-animations") {
       MM.settings.animations = !MM.settings.animations;
@@ -569,6 +655,15 @@
     } else if (name === "copy-verdict") {
       MM.audio.click();
       shareVerdict();
+    } else if (name === "board-link") {
+      const c = MM.state.caseData;
+      if (!c) return;
+      const clueId = action.getAttribute("data-clue");
+      const suspectId = action.getAttribute("data-suspect");
+      if (!clueId || !suspectId) return;
+      MM.toggleBoardLink(c.id, suspectId, clueId);
+      MM.audio.click();
+      renderCase({ scroll: "keep" });
     } else if (name === "save-notes") {
       const ta = document.getElementById("case-notes");
       if (ta && MM.state.caseData) {
@@ -599,6 +694,10 @@
       if (chip && MM.state.caseData) {
         chip.innerHTML = `${icon("eye", 12)} ${MM.state.reviewed.size} of ${MM.state.caseData.clues.length} reviewed`;
       }
+      if (review.checked) {
+        MM.audio.clueOpen();
+        if (card) { card.classList.remove("evidence-discovered"); void card.offsetWidth; card.classList.add("evidence-discovered"); }
+      }
       return;
     }
 
@@ -620,6 +719,15 @@
     if (event.target.id === "motive-input") MM.state.motiveDraft = event.target.value;
     if (event.target.id === "reasoning-input") MM.state.reasoningDraft = event.target.value;
     if (event.target.id === "case-notes" && MM.state.caseData) MM.saveNotes(MM.state.caseData.id, event.target.value);
+    const slider = event.target.closest("[data-setting]");
+    if (slider) {
+      const key = slider.getAttribute("data-setting");
+      const val = Math.max(0, Math.min(100, Number(slider.value) || 0)) / 100;
+      if (key in MM.settings) MM.settings[key] = val;
+      MM.saveSettings();
+      const label = document.querySelector(`[data-vol-label="${key.replace("Volume","").toLowerCase()}"]`);
+      if (label) label.textContent = `${Math.round(val * 100)}%`;
+    }
   });
 
   document.addEventListener("submit", (event) => {

@@ -279,55 +279,52 @@ window.MM = window.MM || {};
   const STATS_KEY = "mm.stats";
 
   MM.settings = (function loadSettings() {
+    const defaults = { muted: true, masterVolume: 0.8, musicVolume: 0.35, sfxVolume: 0.8, animations: true, sound: false };
     try {
-      return Object.assign({ sound: false, animations: true }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"));
-    } catch (_) { return { sound: false, animations: true }; }
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      const merged = Object.assign({}, defaults, saved);
+      // backward compat: old "sound" boolean
+      if (typeof saved.sound === "boolean" && typeof saved.muted !== "boolean") merged.muted = !saved.sound;
+      merged.sound = !merged.muted;
+      merged.masterVolume = Math.min(1, Math.max(0, Number(merged.masterVolume) || 0.8));
+      merged.musicVolume = Math.min(1, Math.max(0, Number(merged.musicVolume) || 0.35));
+      merged.sfxVolume = Math.min(1, Math.max(0, Number(merged.sfxVolume) || 0.8));
+      return merged;
+    } catch (_) { return Object.assign({}, defaults); }
   })();
 
   MM.saveSettings = function saveSettings() {
+    MM.settings.sound = !MM.settings.muted;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(MM.settings)); } catch (_) {}
     document.documentElement.classList.toggle("reduce-motion", !MM.settings.animations);
+    if (MM.audio && MM.audio.applySettings) MM.audio.applySettings();
   };
 
-  MM.audio = (function () {
-    let ctx = null;
-    function ensure() {
-      if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (C) ctx = new C(); }
-      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-      return ctx;
-    }
-    function tone(freq, duration, type, gain, when) {
-      if (!MM.settings.sound) return;
-      const c = ensure(); if (!c) return;
-      const t = (when || c.currentTime);
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.type = type || "sine";
-      o.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(gain || 0.03, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      o.connect(g); g.connect(c.destination);
-      o.start(t); o.stop(t + duration + 0.02);
-    }
-    return {
-      click() { tone(520, 0.06, "triangle", 0.02); },
-      open() { tone(220, 0.12, "sine", 0.025); setTimeout(() => tone(330, 0.14, "sine", 0.02), 40); },
-      success() { tone(523, 0.12, "sine", 0.03); setTimeout(() => tone(659, 0.12, "sine", 0.03), 90); setTimeout(() => tone(784, 0.2, "sine", 0.025), 180); },
-      danger() { tone(180, 0.22, "sawtooth", 0.015); },
-      reveal() { tone(392, 0.18, "sine", 0.03); setTimeout(() => tone(523, 0.25, "sine", 0.025), 120); },
-      message() { tone(440, 0.05, "triangle", 0.012); },
-    };
-  })();
+  // Placeholder; real engine in audio.js
+  MM.audio = MM.audio || { click() {}, open() {}, success() {}, danger() {}, reveal() {}, message() {}, intro() {}, caseOpen() {}, caseLoading() {}, bgStart() {}, bgStop() {}, stopAll() {}, evidence() {}, clueOpen() {}, interrogate() {}, correct() {}, incorrect() {}, victory() {}, defeat() {}, applySettings() {} };
 
   MM.stats = (function loadStats() {
-    try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{"solved":0,"totalScore":0,"bestScore":0,"byDifficulty":{},"history":[]}'); }
-    catch (_) { return { solved: 0, totalScore: 0, bestScore: 0, byDifficulty: {}, history: [] }; }
+    try {
+      const s = JSON.parse(localStorage.getItem(STATS_KEY) || "{}");
+      return Object.assign({ solved: 0, totalScore: 0, bestScore: 0, byDifficulty: {}, history: [], achievements: {} }, s);
+    }
+    catch (_) { return { solved: 0, totalScore: 0, bestScore: 0, byDifficulty: {}, history: [], achievements: {} }; }
   })();
 
   MM.saveStats = function saveStats() {
     try { localStorage.setItem(STATS_KEY, JSON.stringify(MM.stats)); } catch (_) {}
   };
+
+  MM.achievementDefs = [
+    { id: "first-case", name: "First Case", desc: "Solve your first case", test: (s) => s.solved >= 1 },
+    { id: "five-cases", name: "Case Hunter", desc: "Solve 5 cases", test: (s) => s.solved >= 5 },
+    { id: "ten-cases", name: "Veteran Detective", desc: "Solve 10 cases", test: (s) => s.solved >= 10 },
+    { id: "perfect", name: "Perfect Verdict", desc: "Score 100 on a case", test: (s) => (s.bestScore || 0) >= 100 },
+    { id: "sharp", name: "Sharp Mind", desc: "Score 80+ on a case", test: (s) => (s.bestScore || 0) >= 80 },
+    { id: "rookie-clear", name: "Rookie Cleared", desc: "Solve a Rookie case", test: (s) => (s.byDifficulty.rookie?.solved || 0) >= 1 },
+    { id: "master-clear", name: "Master Cleared", desc: "Solve a Master case", test: (s) => (s.byDifficulty.master?.solved || 0) >= 1 },
+    { id: "all-levels", name: "All Levels", desc: "Solve a case on every level", test: (s) => ["rookie","junior","senior","master"].every((d) => (s.byDifficulty[d]?.solved || 0) >= 1) },
+  ];
 
   MM.recordSolve = function recordSolve(caseData, result) {
     if (!caseData || !result) return;
@@ -341,7 +338,13 @@ window.MM = window.MM || {};
     MM.stats.byDifficulty[d].solved += 1;
     MM.stats.byDifficulty[d].totalScore += Number(result.score) || 0;
     MM.stats.history = [entry].concat(MM.stats.history || []).slice(0, 20);
+    MM.stats.achievements = MM.stats.achievements || {};
+    const newly = [];
+    (MM.achievementDefs || []).forEach((a) => {
+      if (!MM.stats.achievements[a.id] && a.test(MM.stats)) { MM.stats.achievements[a.id] = { at: new Date().toISOString() }; newly.push(a.name); }
+    });
     MM.saveStats();
+    if (newly.length) setTimeout(() => MM.toast(`Achievement unlocked: ${newly[0]}${newly.length > 1 ? ` +${newly.length - 1} more` : ""}`), 1200);
   };
 
   MM.rankTitle = function rankTitle() {
@@ -366,6 +369,49 @@ window.MM = window.MM || {};
       catch (e) { MM.toast("Could not copy.", "error"); return false; }
       finally { ta.remove(); }
     }
+  };
+
+  /* Investigation board: user theory links (evidence -> suspects) */
+  MM.boardKey = function boardKey(caseId) { return `mm.board.${caseId}`; };
+  MM.loadBoard = function loadBoard(caseId) {
+    try { const v = JSON.parse(localStorage.getItem(MM.boardKey(caseId)) || "{}"); return v && typeof v === "object" ? v : {}; }
+    catch (_) { return {}; }
+  };
+  MM.saveBoard = function saveBoard(caseId, board) {
+    try { localStorage.setItem(MM.boardKey(caseId), JSON.stringify(board || {})); } catch (_) {}
+  };
+  MM.toggleBoardLink = function toggleBoardLink(caseId, suspectId, clueId) {
+    const board = MM.loadBoard(caseId);
+    const arr = Array.isArray(board[suspectId]) ? board[suspectId] : [];
+    const i = arr.indexOf(clueId);
+    if (i >= 0) arr.splice(i, 1); else arr.push(clueId);
+    board[suspectId] = arr;
+    MM.saveBoard(caseId, board);
+    return board;
+  };
+
+  /* Simple public-info contradiction hints (never reveals killer) */
+  MM.contradictionHints = function contradictionHints(caseData) {
+    if (!caseData) return [];
+    const hints = [];
+    const tl = (caseData.timeline || []).map((t) => `${t.time} ${t.event}`.toLowerCase()).join(" ");
+    const windowText = `${caseData.crimeWindow?.start || ""} ${caseData.crimeWindow?.end || ""}`.toLowerCase();
+    (caseData.suspects || []).forEach((s) => {
+      const alibi = String(s.publicAlibi || "").toLowerCase();
+      if (!alibi) return;
+      if ((alibi.includes("never left") || alibi.includes("whole time") || alibi.includes("all evening")) && tl.includes("seen")) {
+        hints.push({ suspect: s.name, text: `${s.name}'s alibi sounds absolute - check it against the timeline sightings.` });
+      }
+      if (alibi.includes("alone") && (tl.includes("with") || tl.includes("saw"))) {
+        hints.push({ suspect: s.name, text: `${s.name} says they were alone. Look for timeline entries that place people together.` });
+      }
+      if (windowText && (alibi.includes("after") || alibi.includes("before")) && (caseData.crimeWindow?.start || caseData.crimeWindow?.end)) {
+        hints.push({ suspect: s.name, text: `${s.name}'s timing is specific - compare it with the crime window (${caseData.crimeWindow?.start}–${caseData.crimeWindow?.end}).` });
+      }
+    });
+    // de-dupe by text
+    const seen = new Set();
+    return hints.filter((h) => { const k = h.text; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
   };
 
   MM.saveSettings();

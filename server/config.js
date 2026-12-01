@@ -159,10 +159,10 @@ const DIFFICULTIES = {
     accent: "#a92f36",
     icon: "chess",
     features: [
+      "15+ clues to connect",
       "No hints and no checklist",
       "Only 12 questions",
       "4 fake clues and hidden relationships",
-      "You must prove the killer with evidence",
     ],
     guidance: [],
     questionPrompts: [],
