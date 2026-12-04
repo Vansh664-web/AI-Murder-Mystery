@@ -121,17 +121,15 @@
     }
   }
 
+  let languageRequest = 0;
+
   async function changeLanguage(language) {
     if (!language || language === MM.language) return;
+    const request = ++languageRequest;
     MM.setLanguage(language);
-    try {
-      const data = await MM.api("/api/difficulties");
-      MM.state.difficulties = data.difficulties || [];
-    } catch (error) {
-      /* Keep the English labels if the server is briefly unavailable. */
-    }
-    refreshArchive();
     MM.closeModal();
+    // Repaint immediately so the switch never waits on the network. Difficulty
+    // text arrives localized from the server and replaces this first pass.
     if (MM.state.caseData) {
       renderCase({ scroll: "keep" });
     } else {
@@ -140,6 +138,17 @@
     MM.toast(
       MM.language === "hi" ? "भाषा बदल गई।" : MM.language === "hinglish" ? "Bhasha badal gayi." : "Language changed."
     );
+    try {
+      const data = await MM.api("/api/difficulties");
+      if (request !== languageRequest) return;
+      MM.state.difficulties = data.difficulties || MM.state.difficulties;
+      if (!MM.state.caseData && ["", "#/", "#/levels", "#/archive"].includes(window.location.hash)) {
+        await handleRoute();
+      }
+    } catch (error) {
+      /* Keep the local labels if the server is briefly unavailable. */
+    }
+    refreshArchive();
   }
 
   /* ---------------------------------------------------------------------- */

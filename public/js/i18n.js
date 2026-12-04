@@ -346,6 +346,7 @@ window.MM = window.MM || {};
 
       /* Settings + stats */
       "Case controls": "केस कंट्रोल",
+      "Choose the language for the interface and new cases": "इंटरफ़ेस और नए केस के लिए भाषा चुनें",
       "Audio, visuals, and game preferences. API keys stay on the server only.":
         "ऑडियो, दिखावट और गेम की पसंद। API keys सिर्फ सर्वर पर रहती हैं।",
       "AI engine": "AI इंजन",
@@ -380,7 +381,10 @@ window.MM = window.MM || {};
       "Correct": "सही",
       "Incorrect": "गलत",
       "New Recruit": "नया रिक्रूट",
+      "Rookie Detective": "रूकी जासूस",
       "Junior Detective": "जूनियर जासूस",
+      "Senior Detective": "सीनियर जासूस",
+      "Master Detective": "मास्टर जासूस",
       "Case Officer": "केस अफसर",
       "Senior Investigator": "सीनियर इन्वेस्टिगेटर",
       "Master Sleuth": "मास्टर स्लूथ",
@@ -703,6 +707,7 @@ window.MM = window.MM || {};
 
       /* Settings + stats */
       "Case controls": "Case controls",
+      "Choose the language for the interface and new cases": "Interface aur naye cases ke liye bhasha chuno",
       "Audio, visuals, and game preferences. API keys stay on the server only.":
         "Audio, visuals aur game preferences. API keys sirf server par rehti hain.",
       "AI engine": "AI engine",
