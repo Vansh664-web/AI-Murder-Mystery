@@ -1,6 +1,7 @@
 "use strict";
 
 const { getDifficulty, publicDifficulty } = require("./config");
+const { normalizeLanguage } = require("./i18n");
 
 function caseNumber(id) {
   const tail = String(id || "").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase();
@@ -14,16 +15,28 @@ function caseNumber(id) {
  */
 function toPublicCase(caseData, options = {}) {
   if (!caseData) return null;
+  const language = normalizeLanguage(caseData.language || options.language);
   const difficulty = getDifficulty(caseData.difficulty);
+  const publicDiff = publicDifficulty(difficulty, language);
   const includeSolution =
     options.includeSolution === true || caseData.progress?.status === "solved";
   const accusation = caseData.progress?.accusation || null;
   const result = includeSolution ? accusation?.result || null : null;
+  const transcripts = {};
+  for (const [suspectId, messages] of Object.entries(caseData.progress?.transcripts || {})) {
+    transcripts[suspectId] = (Array.isArray(messages) ? messages : []).map((entry) => ({
+      role: entry.role === "model" ? "model" : "user",
+      text: String(entry.text || ""),
+      at: entry.at || null,
+    }));
+  }
 
   return {
     id: caseData.id,
     caseNumber: caseNumber(caseData.id),
-    difficulty: publicDifficulty(difficulty),
+    difficulty: publicDiff,
+    language,
+    contentLanguage: caseData.contentLanguage || (caseData.source === "gemini" ? language : caseData.source === "hybrid" ? "mixed" : "en"),
     source: caseData.source,
     createdAt: caseData.createdAt,
     title: caseData.title,
@@ -76,8 +89,9 @@ function toPublicCase(caseData, options = {}) {
           (caseData.progress?.hintsUsed ?? 0)
       ),
     },
-    guidance: difficulty.guidance || [],
-    suggestedQuestions: difficulty.questionPrompts || [],
+    guidance: publicDiff.guidance || [],
+    suggestedQuestions: publicDiff.questionPrompts || [],
+    transcripts,
     status: caseData.progress?.status || "active",
     result,
   };

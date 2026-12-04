@@ -39,11 +39,21 @@ Open: **http://localhost:3000**
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `GEMINI_API_KEY` | No | empty | Enables Gemini-powered case generation/interrogation/judge. Keep backend-only. |
-| `GEMINI_MODEL` | No | `gemini-flash-latest` | Gemini model name |
+| `GEMINI_MODEL` | No | `gemini-flash-latest` | Gemini model for characters and judging |
+| `GEMINI_CASE_MODEL` | No | `gemini-2.5-flash-lite` | Faster model used for case generation |
+| `CASE_SECRET` | No | derived from `GEMINI_API_KEY` | Stable key that encrypts portable case tokens. Set this in production so redeploys keep old cases playable. |
+| `AI_CASE_TIMEOUT_MS` | No | `200000` | Maximum time for AI case generation before the local engine takes over |
+| `API_RATE_LIMIT` | No | `600` | Requests per minute per client |
 | `PORT` | No | `3000` | Local server port |
 | `NODE_ENV` | No | `development` | Runtime mode |
 
 > If no Gemini API key is set, the app runs fully in local simulation mode.
+
+## Languages
+
+Players can switch between **English**, **हिन्दी (Hindi)** and **Hinglish** in the header or Settings. The choice is saved locally. Interface text, difficulty descriptions, new AI-generated cases, interrogations and verdicts follow the selected language. The local fallback engine always writes English case prose, but the interface and gameplay remain fully usable.
+
+Cases are also stored in an encrypted client token, so a case survives Vercel cold starts and requests routed to a different serverless instance.
 
 ## Scripts
 

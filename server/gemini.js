@@ -44,19 +44,23 @@ function safeErrorMessage(error) {
   return message.replace(/key=[^\s&]+/gi, "key=[redacted]").slice(0, 300);
 }
 
-async function requestModel({ model, system, messages, temperature, maxOutputTokens, jsonMode, timeoutMs }) {
+async function requestModel({ model, system, messages, temperature, maxOutputTokens, jsonMode, timeoutMs, thinkingBudget }) {
   const apiKey = getApiKey();
   if (!apiKey) throw new GeminiNotConfiguredError();
 
+  const generationConfig = {
+    temperature,
+    maxOutputTokens,
+  };
+  if (Number.isFinite(thinkingBudget)) {
+    generationConfig.thinkingConfig = { thinkingBudget };
+  }
   const body = {
     contents: messages.map((message) => ({
       role: message.role === "assistant" || message.role === "model" ? "model" : "user",
       parts: [{ text: String(message.text || "") }],
     })),
-    generationConfig: {
-      temperature,
-      maxOutputTokens,
-    },
+    generationConfig,
   };
   if (system) {
     body.systemInstruction = { parts: [{ text: String(system) }] };
@@ -102,7 +106,8 @@ async function requestModel({ model, system, messages, temperature, maxOutputTok
 
 async function generateText(options) {
   if (!isConfigured()) throw new GeminiNotConfiguredError();
-  const models = getModels();
+  const configuredModels = Array.isArray(options.models) ? options.models.filter(Boolean) : [];
+  const models = configuredModels.length ? [...new Set(configuredModels)] : getModels();
   const messages = options.messages || [{ role: "user", text: options.prompt || "" }];
   let lastError = null;
 
@@ -118,6 +123,7 @@ async function generateText(options) {
           maxOutputTokens: options.maxOutputTokens ?? 1200,
           jsonMode: options.jsonMode === true,
           timeoutMs: options.timeoutMs,
+          thinkingBudget: options.thinkingBudget,
         });
       } catch (error) {
         lastError = error;
@@ -136,6 +142,7 @@ async function generateText(options) {
               maxOutputTokens: options.maxOutputTokens ?? 1200,
               jsonMode: false,
               timeoutMs: options.timeoutMs,
+              thinkingBudget: options.thinkingBudget,
             });
           } catch (retryError) {
             lastError = retryError;
@@ -183,6 +190,7 @@ module.exports = {
   GeminiRequestError,
   isConfigured,
   getModelLabel,
+  getModels,
   generateText,
   generateJson,
   health,

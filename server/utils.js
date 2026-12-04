@@ -105,10 +105,21 @@ const STOPWORDS = new Set(
     .filter(Boolean)
 );
 
+const EXTRA_STOPWORDS = `tha thi the hai hain hoon hu hun mein main mujhe mera meri mere tum tumhara aap aapka woh wo yeh ye hum hamara kya kyun kaise kahan kab aur ya lekin magar phir bhi nahi na hi ek koi kuch sab kuch bhi bahut zyada kam se ko ka ki ke par upar niche pehle baad saath bina liye raha rahi rahe gaya gayi gaye kiya kiye kar karna karta karti hoga hogi tha thei`
+  .split(/\s+/)
+  .filter(Boolean);
+EXTRA_STOPWORDS.forEach((word) => STOPWORDS.add(word));
+
+const HINDI_STOPWORDS = `है हैं था थी थे हूँ हूं हूँ। मैं मुझे मेरा मेरी मेरे तुम तुम्हारा आप आपका वह वो यह ये हम हमारा क्या क्यों कैसे कहाँ कब और या लेकिन मगर फिर भी नहीं न ही एक कोई कुछ सब भी बहुत ज़्यादा ज्यादा कम से को का की के पर ऊपर नीचे पहले बाद साथ बिना लिए रहा रही रहे गया गई गए किया किए कर करना करता करती होगा होगी था थी थे`
+  .split(/\s+/)
+  .filter(Boolean);
+HINDI_STOPWORDS.forEach((word) => STOPWORDS.add(word));
+
 function tokenize(text) {
   return String(text || "")
+    .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^a-z0-9\s'-]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s'-]/gu, " ")
     .split(/\s+/)
     .map((word) => word.replace(/^['-]+|['-]+$/g, ""))
     .filter((word) => word.length > 2 && !STOPWORDS.has(word));

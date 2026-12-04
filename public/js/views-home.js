@@ -59,6 +59,7 @@
         ${brand()}
         <div class="header-actions">
           ${statusPill()}
+          ${MM.languageSelect()}
           <button class="btn btn-ghost btn-sm" type="button" data-action="open-stats" title="Detective stats">${icon("trophy", 15)}</button>
           <button class="btn btn-ghost btn-sm" type="button" data-action="open-settings" title="Settings">${icon("settings", 15)}</button>
           <button class="btn btn-ghost btn-sm" type="button" data-go="#/archive">Archive</button>
@@ -200,6 +201,7 @@
         ${brand()}
         <div class="header-actions">
           ${statusPill()}
+          ${MM.languageSelect()}
           <button class="btn btn-ghost btn-sm" type="button" data-go="#/">Home</button>
         </div>
       </header>
@@ -243,6 +245,7 @@
         ${brand()}
         <div class="header-actions">
           ${statusPill()}
+          ${MM.languageSelect()}
           <button class="btn btn-ghost btn-sm" type="button" data-go="#/">Home</button>
         </div>
       </header>
@@ -288,13 +291,18 @@
 
   MM.views.error = function error(message, options) {
     const opts = options || {};
+    const expired = ["CASE_NOT_FOUND", "CASE_TOKEN_INVALID", "CASE_TOKEN_MISMATCH"].includes(opts.code);
+    const primary = expired
+      ? `<button class="btn btn-primary" type="button" data-go="#/levels">${icon("plus", 16)} Start a new case</button>`
+      : `<button class="btn btn-primary" type="button" data-action="retry">${icon("refresh", 16)} Try again</button>`;
     return `<div class="state-screen">
       <div class="state-inner">
         <p class="eyebrow">${esc(opts.eyebrow || "Case file unavailable")}</p>
         <h1 class="state-title">${esc(opts.title || "The trail went cold.")}</h1>
         <p class="state-copy">${esc(message || "Something went wrong while loading this case.")}</p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
-          <button class="btn btn-primary" type="button" data-action="retry">${icon("refresh", 16)} Try again</button>
+          ${primary}
+          ${expired ? `<button class="btn btn-ghost" type="button" data-action="retry">${icon("refresh", 16)} Try again</button>` : ""}
           <button class="btn btn-ghost" type="button" data-go="#/levels">Choose a level</button>
           <button class="btn btn-ghost" type="button" data-go="#/">Home</button>
         </div>

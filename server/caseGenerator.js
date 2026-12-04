@@ -5,6 +5,7 @@ const { makeRng, tokenize, uniqueBy, clamp } = require("./utils");
 const { getDifficulty, pickSuspectCount } = require("./config");
 const { generateLocalCase, completeCaseWithLocalClues, shiftClock } = require("./localCaseGenerator");
 const { validateCase } = require("./validateCase");
+const { normalizeLanguage, languageDirective } = require("./i18n");
 const gemini = require("./gemini");
 
 const RELATIONSHIP_TEMPLATES = [
@@ -35,6 +36,16 @@ function aiStatus() {
     cooldownUntil: aiCooldownUntil || null,
     lastError: lastAiError,
   };
+}
+
+function caseGenerationOptions() {
+  const preferred = String(process.env.GEMINI_CASE_MODEL || "gemini-2.5-flash-lite").trim();
+  const models = preferred ? [preferred, ...gemini.getModels()] : undefined;
+  // 2.5 Flash spends a lot of time thinking before it writes JSON. Case files
+  // are structured, so disabling that budget keeps generation inside the
+  // serverless request window. Flash Lite writes a full case in about half the
+  // time; GEMINI_CASE_MODEL can override this choice.
+  return { models, thinkingBudget: 0, timeoutMs: 100000 };
 }
 
 function difficultyBrief(difficulty) {
@@ -70,14 +81,17 @@ function suspectSkeleton() {
 }`;
 }
 
-async function generateAiSuspects(difficulty, seed) {
+async function generateAiSuspects(difficulty, seed, language) {
   const rng = makeRng(`${seed}:cast`);
   const target = pickSuspectCount(difficulty, () => rng.next());
-  const system = `You are a meticulous, fair-play murder mystery architect. You build closed-circle cases that can be solved by evidence, not coincidence. You return only valid JSON. Never mention that you are an AI. Keep everything PG-13: no gore, no graphic violence, no real people or brands.`;
+  const lang = normalizeLanguage(language);
+  const system = `You are a meticulous, fair-play murder mystery architect. You build closed-circle cases that can be solved by evidence, not coincidence. You return only valid JSON. Never mention that you are an AI. Keep everything PG-13: no gore, no graphic violence, no real people or brands. ${languageDirective(lang)}`;
 
   const prompt = `Build the premise and cast for an original detective game case.
 
 ${difficultyBrief(difficulty)}
+
+${languageDirective(lang)}
 
 Return ONLY valid JSON with this exact shape:
 {
@@ -140,6 +154,7 @@ HARD RULES:
     prompt,
     temperature: 0.9,
     maxOutputTokens: 8192,
+    ...caseGenerationOptions(),
   });
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("Gemini suspect stage did not return a JSON object");
@@ -331,7 +346,8 @@ function normalizeAiBase(raw, difficulty, seed) {
   return base;
 }
 
-async function generateAiClues(base, difficulty, seed) {
+async function generateAiClues(base, difficulty, seed, language) {
+  const lang = normalizeLanguage(language);
   const killer = base.suspects.find((suspect) => suspect.isKiller);
   const publicSuspects = base.suspects.map((suspect) => ({
     name: suspect.name,
@@ -343,9 +359,11 @@ async function generateAiClues(base, difficulty, seed) {
     killerMotive: suspect.killerMotive,
   }));
 
-  const system = `You are a fair-play clue designer for a detective game. Every clue must be consistent with the locked solution. You return only valid JSON. Keep everything PG-13. Never state "X is the killer" in a clue; provide evidence that supports a deduction.`;
+  const system = `You are a fair-play clue designer for a detective game. Every clue must be consistent with the locked solution. You return only valid JSON. Keep everything PG-13. Never state "X is the killer" in a clue; provide evidence that supports a deduction. ${languageDirective(lang)}`;
 
   const prompt = `The solution is LOCKED. Do not change the killer, the method, or the timeline.
+
+${languageDirective(lang)}
 
 Difficulty: ${difficultyBrief(difficulty)}
 
@@ -409,6 +427,7 @@ The solution.explanation must be supported by the clues. The evidenceChain must 
     prompt,
     temperature: 0.75,
     maxOutputTokens: 8192,
+    ...caseGenerationOptions(),
   });
   if (!data || typeof data !== "object" || !Array.isArray(data.clues)) {
     throw new Error("Gemini clue stage did not return a clues array");
@@ -684,13 +703,16 @@ function buildAiCase(base, clueStage, difficulty, source) {
   };
 }
 
-async function generateAiCase(difficulty, seed) {
-  const cast = await generateAiSuspects(difficulty, seed);
+async function generateAiCase(difficulty, seed, language) {
+  const lang = normalizeLanguage(language);
+  const cast = await generateAiSuspects(difficulty, seed, lang);
   const base = normalizeAiBase(cast, difficulty, seed);
 
   try {
-    const clueStage = await generateAiClues(base, difficulty, seed);
+    const clueStage = await generateAiClues(base, difficulty, seed, lang);
     const caseData = buildAiCase(base, clueStage, difficulty, "gemini");
+    caseData.language = lang;
+    caseData.contentLanguage = lang;
     const check = validateCase(caseData, difficulty.id);
     if (!check.ok) {
       throw new Error(`AI case failed validation: ${check.errors.slice(0, 3).join("; ")}`);
@@ -704,6 +726,8 @@ async function generateAiCase(difficulty, seed) {
     if (!check.ok) {
       throw new Error(`Hybrid case failed validation: ${check.errors.slice(0, 3).join("; ")}`);
     }
+    hybrid.language = lang;
+    hybrid.contentLanguage = "mixed";
     hybrid.hidden.aiModel = cast.__model || null;
     return hybrid;
   }
@@ -729,15 +753,23 @@ async function withTimeout(promise, ms, label) {
 
 async function generateCase(difficulty, options = {}) {
   const seed = options.seed || `${Date.now()}-${crypto.randomUUID()}`;
+  const language = normalizeLanguage(options.language);
   if (aiAvailable()) {
     try {
-      return await withTimeout(generateAiCase(difficulty, `${seed}:0`), 12000, "AI case generation");
+      const aiTimeout = Math.max(15000, Number(process.env.AI_CASE_TIMEOUT_MS) || 200000);
+      const caseData = await withTimeout(generateAiCase(difficulty, `${seed}:0`, language), aiTimeout, "AI case generation");
+      caseData.language = language;
+      caseData.contentLanguage = caseData.contentLanguage || language;
+      return caseData;
     } catch (error) {
       noteAiFailure(error, error?.status === 401 || error?.status === 403 ? 600000 : 120000);
       console.warn("[case] Gemini generation failed, falling back:", gemini.safeErrorMessage(error));
     }
   }
-  return generateLocalCase(difficulty, { seed });
+  const local = generateLocalCase(difficulty, { seed });
+  local.language = language;
+  local.contentLanguage = "en";
+  return local;
 }
 
 module.exports = {

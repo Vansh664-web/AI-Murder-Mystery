@@ -39,6 +39,7 @@
       loadingTimer = null;
     }
     app.innerHTML = html;
+    MM.localizeDom(app);
     const rootEl = app.firstElementChild;
     const reduce = !MM.settings.animations || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (rootEl && !reduce) {
@@ -106,17 +107,39 @@
     ]);
     if (health.status === "fulfilled") MM.state.health = health.value;
     if (difficulties.status === "fulfilled") MM.state.difficulties = difficulties.value.difficulties || [];
-    if (archive.status === "fulfilled") MM.state.archive = archive.value.cases || [];
+    const remote = archive.status === "fulfilled" ? archive.value.cases || [] : [];
+    MM.state.archive = MM.mergeArchive(remote);
     if (health.status === "rejected") throw health.reason;
   }
 
   async function refreshArchive() {
     try {
       const data = await MM.api("/api/cases?limit=30");
-      MM.state.archive = data.cases || [];
+      MM.state.archive = MM.mergeArchive(data.cases || []);
     } catch (error) {
-      /* Archive is optional; the game still works. */
+      MM.state.archive = MM.mergeArchive([]);
     }
+  }
+
+  async function changeLanguage(language) {
+    if (!language || language === MM.language) return;
+    MM.setLanguage(language);
+    try {
+      const data = await MM.api("/api/difficulties");
+      MM.state.difficulties = data.difficulties || [];
+    } catch (error) {
+      /* Keep the English labels if the server is briefly unavailable. */
+    }
+    refreshArchive();
+    MM.closeModal();
+    if (MM.state.caseData) {
+      renderCase({ scroll: "keep" });
+    } else {
+      await handleRoute();
+    }
+    MM.toast(
+      MM.language === "hi" ? "भाषा बदल गई।" : MM.language === "hinglish" ? "Bhasha badal gayi." : "Language changed."
+    );
   }
 
   /* ---------------------------------------------------------------------- */
@@ -227,15 +250,20 @@
       MM.state.caseData = null;
       MM.audio.bgStop();
       MM.audio.danger();
-      render(MM.views.error(error.message, { eyebrow: "Case file", title: "The file would not open." }));
+      const expired = ["CASE_NOT_FOUND", "CASE_TOKEN_INVALID", "CASE_TOKEN_MISMATCH"].includes(error.code);
+      render(
+        MM.views.error(error.message, {
+          eyebrow: "Case file",
+          title: expired ? "This case file has closed." : "The file would not open.",
+          code: error.code,
+        })
+      );
     }
   }
 
   async function loadTranscripts(caseData) {
     const results = await Promise.allSettled(
-      caseData.suspects.map((suspect) =>
-        MM.api(`/api/cases/${encodeURIComponent(caseData.id)}/transcript/${encodeURIComponent(suspect.id)}`)
-      )
+      caseData.suspects.map((suspect) => MM.getTranscript(caseData.id, suspect.id))
     );
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
@@ -255,9 +283,7 @@
   async function ensureTranscript(caseData, suspectId) {
     if (MM.state.transcripts[suspectId]) return;
     try {
-      const data = await MM.api(
-        `/api/cases/${encodeURIComponent(caseData.id)}/transcript/${encodeURIComponent(suspectId)}`
-      );
+      const data = await MM.getTranscript(caseData.id, suspectId);
       MM.state.transcripts[suspectId] = data.messages || [];
       if (MM.state.tab === "interrogation" && MM.state.suspectId === suspectId) {
         renderCase({ scroll: "chat" });
@@ -308,6 +334,7 @@
         MM.views.error(error.message, {
           eyebrow: "Case generation failed",
           title: "The case would not write itself.",
+          code: error.code,
         })
       );
     }
@@ -373,9 +400,7 @@
       MM.state.chatTyping = false;
       MM.state.busy = false;
       try {
-        const fresh = await MM.api(
-          `/api/cases/${encodeURIComponent(c.id)}/transcript/${encodeURIComponent(suspectId)}`
-        );
+        const fresh = await MM.getTranscript(c.id, suspectId);
         MM.state.transcripts[suspectId] = fresh.messages || [];
       } catch (refreshError) {
         const current = MM.state.transcripts[suspectId] || [];
@@ -495,6 +520,7 @@
       <h3>Case controls</h3>
       <p>Audio, visuals, and game preferences. API keys stay on the server only.</p>
       <div class="settings-list">
+        <div class="setting-row"><div><strong>Language</strong><span>Choose the language for the interface and new cases</span></div>${MM.languageSelect()}</div>
         <div class="setting-row"><div><strong>AI engine</strong><span>${configured ? `Gemini configured (${MM.esc(ai.model || "default")})` : "Local simulation mode"}</span></div><span class="status-pill ${configured ? "" : "local"}"><span class="status-dot"></span>${configured ? "Live" : "Local"}</span></div>
         <div class="setting-row"><div><strong>Audio</strong><span>Master mute/unmute</span></div><button class="btn btn-ghost btn-sm" type="button" data-action="toggle-mute">${s.muted ? "Muted" : "On"}</button></div>
         <div class="setting-row setting-row-col"><div class="setting-row-top"><div><strong>Master volume</strong><span>Overall audio level</span></div><span class="chip"><b data-vol-label="master">${pct(s.masterVolume)}%</b></span></div><input class="vol-slider" type="range" min="0" max="100" value="${pct(s.masterVolume)}" data-setting="masterVolume"></div>
@@ -674,6 +700,12 @@
   });
 
   document.addEventListener("change", (event) => {
+    const languageSelect = event.target.closest("[data-language-select]");
+    if (languageSelect) {
+      changeLanguage(languageSelect.value).catch((error) => MM.toast(error.message, "error"));
+      return;
+    }
+
     const review = event.target.closest("[data-review-clue]");
     if (review) {
       const id = review.getAttribute("data-review-clue");
@@ -768,6 +800,7 @@
   /* ---------------------------------------------------------------------- */
 
   async function init() {
+    MM.localizeDom(document.body);
     try {
       await loadShellData();
     } catch (error) {

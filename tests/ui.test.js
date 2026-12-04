@@ -111,8 +111,11 @@ async function runLevel(level, expected) {
   await page.waitForSelector("[data-chat-form]", { timeout: 10000 });
   await page.type("#question-input", "Where were you at the time of death?");
   await page.click('[data-chat-form] button[type="submit"]');
-  await page.waitForSelector(".msg.suspect .bubble", { timeout: 20000 });
-  const reply = await page.$eval(".msg.suspect .bubble", (el) => el.textContent.trim());
+  await page.waitForFunction(() => {
+    const bubbles = [...document.querySelectorAll(".msg.suspect:not(.typing) .bubble")];
+    return bubbles.some((bubble) => bubble.textContent.trim().length > 15);
+  }, { timeout: 20000 });
+  const reply = await page.$eval(".msg.suspect:not(.typing) .bubble", (el) => el.textContent.trim());
   assert.ok(reply.length > 15, "interrogation reply too short");
   assert.ok(!/i am the killer|i killed/i.test(reply.toLowerCase()), "confession leak");
   await shot(`${level}-chat`);

@@ -333,6 +333,70 @@ test("accusation validation, scoring and post-solve reveal", async () => {
   assert.ok(correct.data.result.solution.redHerrings.length >= 1);
 });
 
+test("language selection and encrypted case tokens survive a cold instance", async () => {
+  const levels = await api("/api/difficulties?lang=hi");
+  assert.equal(levels.status, 200);
+  assert.equal(levels.data.language, "hi");
+  assert.match(levels.data.difficulties[0].name, /[\u0900-\u097F]/);
+
+  const created = await api("/api/cases", {
+    method: "POST",
+    headers: { "x-language": "hi" },
+    body: { difficulty: "rookie" },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.case.language, "hi");
+  const publicCase = created.data.case;
+  const token = created.data.token;
+  assert.match(token, /^mmcase1\./);
+  assert.ok(!token.includes(publicCase.id), "token is not a plain case id");
+
+  // Pretend Vercel recycled the instance: the filesystem copy is gone.
+  await fs.rm(path.join(DATA_DIR, `${publicCase.id}.json`), { force: true });
+  store.cache.delete(publicCase.id);
+
+  const missing = await api(`/api/cases/${publicCase.id}`);
+  assert.equal(missing.status, 404);
+
+  const reopened = await api(`/api/cases/${publicCase.id}/open`, {
+    method: "POST",
+    body: { token },
+  });
+  assert.equal(reopened.status, 200);
+  assert.equal(reopened.data.case.id, publicCase.id);
+  assert.match(reopened.data.token, /^mmcase1\./);
+
+  const question = await api(`/api/cases/${publicCase.id}/interrogate`, {
+    method: "POST",
+    body: {
+      token: reopened.data.token,
+      suspectId: publicCase.suspects[0].id,
+      question: "आप उस रात कहाँ थे?",
+    },
+  });
+  assert.equal(question.status, 200);
+  assert.match(question.data.reply, /[\u0900-\u097F]/, "Hindi local replies use Devanagari");
+
+  const transcript = await api(`/api/cases/${publicCase.id}/transcript/${publicCase.suspects[0].id}`, {
+    method: "POST",
+    body: { token: question.data.token },
+  });
+  assert.equal(transcript.status, 200);
+  assert.ok(transcript.data.messages.length >= 2);
+
+  store.cache.delete(publicCase.id);
+  await fs.rm(path.join(DATA_DIR, `${publicCase.id}.json`), { force: true });
+  const storedAgain = await store.get(publicCase.id);
+  assert.equal(storedAgain, null);
+
+  const hint = await api(`/api/cases/${publicCase.id}/hint`, {
+    method: "POST",
+    body: { token: transcript.data.token },
+  });
+  assert.equal(hint.status, 200);
+  assert.ok(hint.data.hint.length > 5);
+});
+
 test("security: originals are not served, API errors are clean and headers are set", async () => {
   const home = await api("/");
   assert.equal(home.status, 200);
@@ -342,7 +406,7 @@ test("security: originals are not served, API errors are clean and headers are s
   assert.equal(home.headers.get("x-frame-options"), "DENY");
   assert.equal(home.headers.get("x-powered-by"), null);
 
-  for (const asset of ["/styles.css", "/js/app.js", "/js/core.js", "/favicon.svg"]) {
+  for (const asset of ["/styles.css", "/js/app.js", "/js/core.js", "/js/i18n.js", "/favicon.svg"]) {
     const response = await api(asset);
     assert.equal(response.status, 200, `${asset} should be served`);
   }

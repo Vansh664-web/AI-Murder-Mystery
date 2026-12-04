@@ -2470,3 +2470,40 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .board-evidence-row strong { display: block; font-size: .88rem; color: var(--text); }
 .board-evidence-row span { display: block; font-size: .72rem; color: var(--muted-2); margin-top: 2px; }
 @media (max-width: 860px) { .board-layout { grid-template-columns: 1fr; } .board-suspect-list, .board-evidence-list { max-height: none; } }
+
+/* Language picker */
+.lang-picker { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; }
+.lang-picker select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 34px;
+  padding: 6px 26px 6px 11px;
+  border: 1px solid rgba(201, 162, 74, 0.28);
+  border-radius: 999px;
+  background: rgba(12, 11, 14, 0.78);
+  color: var(--gold-soft, #d9bd7a);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  outline: none;
+}
+.lang-picker select:hover, .lang-picker select:focus-visible { border-color: rgba(201, 162, 74, 0.6); }
+.lang-picker select option { background: #0d0c0f; color: #f2e9d8; }
+.lang-picker::after {
+  content: "▾";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gold-soft, #d9bd7a);
+  font-size: 0.62rem;
+  pointer-events: none;
+}
+.case-actions .lang-picker select { min-height: 30px; padding: 4px 24px 4px 9px; font-size: 0.66rem; }
+.setting-row .lang-picker select { min-height: 38px; }
+@media (max-width: 720px) {
+  .header-actions .lang-picker { flex: 0 0 auto; }
+  .case-actions .lang-picker { margin-left: auto; }
+}

@@ -38,6 +38,7 @@
         </div>
         <div class="case-actions">
           ${resourceChips(c)}
+          ${MM.languageSelect()}
           <button class="btn btn-ghost btn-sm" type="button" data-action="open-stats" title="Detective stats">${icon("trophy", 14)}</button>
           <button class="btn btn-ghost btn-sm" type="button" data-action="open-settings" title="Settings">${icon("settings", 14)}</button>
           <button class="btn btn-ghost btn-sm" type="button" data-go="#/levels">${icon("home", 14)}</button>

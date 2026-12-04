@@ -97,36 +97,222 @@ window.MM = window.MM || {};
     }
   };
 
+  /* ---------------------------------------------------------------------- */
+  /* Case tokens + durable local archive                                    */
+  /* ---------------------------------------------------------------------- */
+
+  const TOKEN_PREFIX = "mm.caseToken.";
+  const ARCHIVE_KEY = "mm.caseArchive";
+  const MAX_ARCHIVE = 20;
+  const tokenMemory = new Map();
+
+  MM.getCaseToken = function getCaseToken(caseId) {
+    if (!caseId) return null;
+    if (tokenMemory.has(caseId)) return tokenMemory.get(caseId);
+    try {
+      const value = localStorage.getItem(TOKEN_PREFIX + caseId);
+      if (value) tokenMemory.set(caseId, value);
+      return value || null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  MM.setCaseToken = function setCaseToken(caseId, token) {
+    if (!caseId || typeof token !== "string" || !token.startsWith("mmcase")) return;
+    tokenMemory.set(caseId, token);
+    try {
+      localStorage.setItem(TOKEN_PREFIX + caseId, token);
+    } catch (_) {
+      /* Storage can be full. Keep the in-memory copy for this session. */
+    }
+  };
+
+  MM.clearCaseToken = function clearCaseToken(caseId) {
+    if (!caseId) return;
+    tokenMemory.delete(caseId);
+    try {
+      localStorage.removeItem(TOKEN_PREFIX + caseId);
+    } catch (_) {
+      /* ignore */
+    }
+  };
+
+  MM.loadLocalArchive = function loadLocalArchive() {
+    try {
+      const value = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || "[]");
+      return Array.isArray(value) ? value.filter((entry) => entry && entry.id) : [];
+    } catch (_) {
+      return [];
+    }
+  };
+
+  MM.saveLocalArchive = function saveLocalArchive(entries) {
+    try {
+      localStorage.setItem(ARCHIVE_KEY, JSON.stringify((entries || []).slice(0, MAX_ARCHIVE)));
+    } catch (_) {
+      /* ignore */
+    }
+  };
+
+  MM.snapshotCase = function snapshotCase(caseData) {
+    if (!caseData || !caseData.id) return;
+    const entry = {
+      id: caseData.id,
+      title: caseData.title || "Untitled case",
+      difficulty: caseData.difficulty
+        ? { id: caseData.difficulty.id, name: caseData.difficulty.name }
+        : caseData.difficulty || null,
+      createdAt: caseData.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: caseData.status || "active",
+      suspects: (caseData.suspects || []).length,
+      clues: (caseData.clues || []).length,
+      local: true,
+    };
+    const current = MM.loadLocalArchive().filter((item) => item.id !== entry.id);
+    current.unshift(entry);
+    MM.saveLocalArchive(current);
+  };
+
+  MM.mergeArchive = function mergeArchive(remoteEntries) {
+    const merged = new Map();
+    (MM.loadLocalArchive() || []).forEach((entry) => merged.set(entry.id, entry));
+    (remoteEntries || []).forEach((entry) => {
+      const existing = merged.get(entry.id) || {};
+      const mergedEntry = Object.assign({}, existing, entry, { local: existing.local || false });
+      if (existing.status === "solved") mergedEntry.status = "solved";
+      merged.set(entry.id, mergedEntry);
+    });
+    return [...merged.values()].sort((a, b) => {
+      const left = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const right = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return right - left;
+    }).slice(0, MAX_ARCHIVE);
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* API                                                                    */
+  /* ---------------------------------------------------------------------- */
+
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+  }
+
+  function caseIdFromPath(path) {
+    const match = String(path || "").match(/\/api\/cases\/([^/?#]+)/);
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch (_) {
+      return match[1];
+    }
+  }
+
+  function upgradeError(err, code, fallback) {
+    err.code = code || err.code || "HTTP_ERROR";
+    err.message = MM.errorText(err.code, fallback || err.message);
+    return err;
+  }
+
   MM.api = async function api(path, options) {
     const opts = Object.assign({ headers: {} }, options || {});
+    const caseId = caseIdFromPath(path);
+    const method = String(opts.method || "GET").toUpperCase();
+    const canCarryToken = caseId && method !== "GET";
+    if (canCarryToken && opts.body === undefined) opts.body = {};
+    if (opts.body && typeof opts.body !== "string") {
+      const body = Object.assign({}, opts.body);
+      if (MM.language && body.language === undefined) body.language = MM.language;
+      const token = canCarryToken ? MM.getCaseToken(caseId) : null;
+      if (token && body.token === undefined) body.token = token;
+      opts.body = body;
+    }
     if (opts.body && typeof opts.body !== "string") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
     }
-    let response;
-    try {
-      response = await fetch(path, opts);
-    } catch (error) {
-      const err = new Error("Cannot reach the case server. Is it still running?");
-      err.code = "NETWORK";
-      throw err;
+    opts.headers["x-language"] = MM.language || "en";
+
+    let attempt = 0;
+    const maxAttempts = 3;
+    for (;;) {
+      let response;
+      try {
+        response = await fetch(path, opts);
+      } catch (error) {
+        if (attempt < maxAttempts - 1) {
+          attempt += 1;
+          await wait(350 * 2 ** (attempt - 1));
+          continue;
+        }
+        const err = new Error("Cannot reach the case server. Is it still running?");
+        err.code = "NETWORK";
+        throw upgradeError(err, "NETWORK");
+      }
+
+      const contentType = response.headers.get("content-type") || "";
+      const data = contentType.includes("application/json") ? await response.json() : null;
+
+      if (response.status === 429 || response.status >= 500) {
+        if (attempt < maxAttempts - 1) {
+          const retryAfter = Number(response.headers.get("retry-after")) || 0;
+          attempt += 1;
+          await wait(retryAfter ? retryAfter * 1000 : 500 * 2 ** (attempt - 1));
+          continue;
+        }
+      }
+
+      if (!response.ok) {
+        const message =
+          (data && data.error && data.error.message) || `Request failed (${response.status})`;
+        const err = new Error(message);
+        err.status = response.status;
+        err.code = data && data.error ? data.error.code : "HTTP_ERROR";
+        throw upgradeError(err, err.code, message);
+      }
+
+      if (data && typeof data === "object") {
+        const id = (data.case && data.case.id) || (data.result && data.result.caseId) || caseId;
+        if (data.token && id) MM.setCaseToken(id, data.token);
+        if (data.case) MM.snapshotCase(data.case);
+      }
+      return data;
     }
-    const contentType = response.headers.get("content-type") || "";
-    const data = contentType.includes("application/json") ? await response.json() : null;
-    if (!response.ok) {
-      const message =
-        (data && data.error && data.error.message) || `Request failed (${response.status})`;
-      const err = new Error(message);
-      err.status = response.status;
-      err.code = data && data.error ? data.error.code : "HTTP_ERROR";
-      throw err;
-    }
-    return data;
   };
 
   MM.getCase = async function getCase(id) {
+    const token = MM.getCaseToken(id);
+    if (token) {
+      try {
+        const data = await MM.api(`/api/cases/${encodeURIComponent(id)}/open`, {
+          method: "POST",
+          body: { token },
+        });
+        return data.case;
+      } catch (error) {
+        if (error.code === "CASE_TOKEN_INVALID" || error.code === "CASE_TOKEN_MISMATCH" || error.status === 400) {
+          MM.clearCaseToken(id);
+        } else if (error.code !== "CASE_NOT_FOUND") {
+          throw error;
+        }
+      }
+    }
     const data = await MM.api(`/api/cases/${encodeURIComponent(id)}`);
     return data.case;
+  };
+
+  MM.getTranscript = async function getTranscript(caseId, suspectId) {
+    const token = MM.getCaseToken(caseId);
+    if (token) {
+      return MM.api(
+        `/api/cases/${encodeURIComponent(caseId)}/transcript/${encodeURIComponent(suspectId)}`,
+        { method: "POST", body: { token } }
+      );
+    }
+    return MM.api(
+      `/api/cases/${encodeURIComponent(caseId)}/transcript/${encodeURIComponent(suspectId)}`
+    );
   };
 
   MM.setCase = function setCase(caseData) {
@@ -134,6 +320,7 @@ window.MM = window.MM || {};
     state.result = caseData && caseData.result ? caseData.result : null;
     state.hint = null;
     if (caseData) {
+      MM.snapshotCase(caseData);
       MM.loadPrefs(caseData.id);
       const savedTab = sessionStorage.getItem(MM.prefKey("tab", caseData.id));
       if (caseData.status === "solved") state.tab = "verdict";
@@ -181,7 +368,7 @@ window.MM = window.MM || {};
   MM.toast = function toast(message, type) {
     const node = document.getElementById("toast");
     if (!node) return;
-    node.textContent = message;
+    node.textContent = MM.t(message);
     node.className = `toast show${type === "error" ? " error" : ""}`;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
@@ -196,6 +383,7 @@ window.MM = window.MM || {};
       <div class="modal-card" role="dialog" aria-modal="true">${html}</div>
     </div>`;
     document.body.classList.add("modal-open");
+    MM.localizeDom(root);
     const close = root.querySelector("[data-modal-close]");
     if (close) close.focus();
   };
@@ -279,13 +467,14 @@ window.MM = window.MM || {};
   const STATS_KEY = "mm.stats";
 
   MM.settings = (function loadSettings() {
-    const defaults = { muted: true, masterVolume: 0.8, musicVolume: 0.35, sfxVolume: 0.8, animations: true, sound: false };
+    const defaults = { muted: true, masterVolume: 0.8, musicVolume: 0.35, sfxVolume: 0.8, animations: true, sound: false, language: MM.language || "en" };
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
       const merged = Object.assign({}, defaults, saved);
       // backward compat: old "sound" boolean
       if (typeof saved.sound === "boolean" && typeof saved.muted !== "boolean") merged.muted = !saved.sound;
       merged.sound = !merged.muted;
+      merged.language = MM.language || merged.language || "en";
       merged.masterVolume = Math.min(1, Math.max(0, Number(merged.masterVolume) || 0.8));
       merged.musicVolume = Math.min(1, Math.max(0, Number(merged.musicVolume) || 0.35));
       merged.sfxVolume = Math.min(1, Math.max(0, Number(merged.sfxVolume) || 0.8));

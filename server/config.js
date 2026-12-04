@@ -1,5 +1,7 @@
 "use strict";
 
+const { localized, normalizeLanguage } = require("./i18n");
+
 /**
  * Single source of truth for the four investigation levels.
  * The server uses these values to generate and validate cases; the browser
@@ -175,42 +177,44 @@ function getDifficulty(id) {
   return DIFFICULTIES[String(id || "").toLowerCase()] || null;
 }
 
-function publicDifficulty(d) {
+function publicDifficulty(d, language) {
+  const lang = normalizeLanguage(language);
+  const local = localized(d, lang);
   return {
-    id: d.id,
-    level: d.level,
-    name: d.name,
-    difficulty: d.difficulty,
-    tagline: d.tagline,
-    description: d.description,
-    suspects: d.suspects,
+    id: local.id,
+    level: local.level,
+    name: local.name,
+    difficulty: local.difficulty,
+    tagline: local.tagline,
+    description: local.description,
+    suspects: local.suspects,
     suspectsLabel:
-      d.suspects.min === d.suspects.max
-        ? String(d.suspects.min)
-        : `${d.suspects.min}\u2013${d.suspects.max}`,
-    clues: d.clues,
-    hintsAvailable: d.hints,
-    hintsLabel: d.hints === 0 ? "None" : String(d.hints),
-    maxQuestions: d.maxQuestions,
-    guided: d.guided,
-    suggestedQuestions: d.suggestedQuestions,
-    complexity: d.complexity,
-    complexityLabel: d.complexityLabel,
-    motiveComplexity: d.motiveComplexity,
-    alibiComplexity: d.alibiComplexity,
-    hiddenRelationshipCount: d.hiddenRelationships,
-    misleadingStatementCount: d.misleadingStatements,
-    evidenceInterconnection: d.evidenceInterconnection,
-    accent: d.accent,
-    icon: d.icon,
-    features: d.features,
-    guidance: d.guidance,
-    questionPrompts: d.questionPrompts,
+      local.suspects.min === local.suspects.max
+        ? String(local.suspects.min)
+        : `${local.suspects.min}\u2013${local.suspects.max}`,
+    clues: local.clues,
+    hintsAvailable: local.hints,
+    hintsLabel: local.hints === 0 ? (lang === "hi" ? "कोई नहीं" : lang === "hinglish" ? "Koi nahi" : "None") : String(local.hints),
+    maxQuestions: local.maxQuestions,
+    guided: local.guided,
+    suggestedQuestions: local.suggestedQuestions,
+    complexity: local.complexity,
+    complexityLabel: local.complexityLabel,
+    motiveComplexity: local.motiveComplexity,
+    alibiComplexity: local.alibiComplexity,
+    hiddenRelationshipCount: local.hiddenRelationships,
+    misleadingStatementCount: local.misleadingStatements,
+    evidenceInterconnection: local.evidenceInterconnection,
+    accent: local.accent,
+    icon: local.icon,
+    features: local.features,
+    guidance: local.guidance,
+    questionPrompts: local.questionPrompts,
   };
 }
 
-function allPublicDifficulties() {
-  return DIFFICULTY_ORDER.map((id) => publicDifficulty(DIFFICULTIES[id]));
+function allPublicDifficulties(language) {
+  return DIFFICULTY_ORDER.map((id) => publicDifficulty(DIFFICULTIES[id], language));
 }
 
 function pickSuspectCount(d, random = Math.random) {
