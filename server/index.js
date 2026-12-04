@@ -346,7 +346,9 @@ app.use(
   express.static(publicDir, {
     extensions: ["html"],
     etag: true,
-    maxAge: process.env.NODE_ENV === "production" ? "1h" : 0,
+    // Assets are not content-hashed. Revalidate them on each load so a
+    // deploy cannot leave players on yesterday's CSS or JavaScript for an hour.
+    maxAge: 0,
   })
 );
 
