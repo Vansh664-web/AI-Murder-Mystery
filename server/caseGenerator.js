@@ -38,14 +38,15 @@ function aiStatus() {
   };
 }
 
-function caseGenerationOptions() {
+function caseGenerationOptions(deadline) {
   const preferred = String(process.env.GEMINI_CASE_MODEL || "gemini-2.5-flash-lite").trim();
   const models = preferred ? [preferred, ...gemini.getModels()] : undefined;
   // 2.5 Flash spends a lot of time thinking before it writes JSON. Case files
   // are structured, so disabling that budget keeps generation inside the
   // serverless request window. Flash Lite writes a full case in about half the
-  // time; GEMINI_CASE_MODEL can override this choice.
-  return { models, thinkingBudget: 0, timeoutMs: 100000 };
+  // time; GEMINI_CASE_MODEL can override this choice. The deadline is shared by
+  // both stages so a slow first call cannot leave the clue stage no time.
+  return { models, thinkingBudget: 0, timeoutMs: 50000, deadline };
 }
 
 function difficultyBrief(difficulty) {
@@ -81,7 +82,7 @@ function suspectSkeleton() {
 }`;
 }
 
-async function generateAiSuspects(difficulty, seed, language) {
+async function generateAiSuspects(difficulty, seed, language, deadline) {
   const rng = makeRng(`${seed}:cast`);
   const target = pickSuspectCount(difficulty, () => rng.next());
   const lang = normalizeLanguage(language);
@@ -154,7 +155,7 @@ HARD RULES:
     prompt,
     temperature: 0.9,
     maxOutputTokens: 8192,
-    ...caseGenerationOptions(),
+    ...caseGenerationOptions(deadline),
   });
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("Gemini suspect stage did not return a JSON object");
@@ -346,7 +347,7 @@ function normalizeAiBase(raw, difficulty, seed) {
   return base;
 }
 
-async function generateAiClues(base, difficulty, seed, language) {
+async function generateAiClues(base, difficulty, seed, language, deadline) {
   const lang = normalizeLanguage(language);
   const killer = base.suspects.find((suspect) => suspect.isKiller);
   const publicSuspects = base.suspects.map((suspect) => ({
@@ -427,7 +428,7 @@ The solution.explanation must be supported by the clues. The evidenceChain must 
     prompt,
     temperature: 0.75,
     maxOutputTokens: 8192,
-    ...caseGenerationOptions(),
+    ...caseGenerationOptions(deadline),
   });
   if (!data || typeof data !== "object" || !Array.isArray(data.clues)) {
     throw new Error("Gemini clue stage did not return a clues array");
@@ -703,13 +704,13 @@ function buildAiCase(base, clueStage, difficulty, source) {
   };
 }
 
-async function generateAiCase(difficulty, seed, language) {
+async function generateAiCase(difficulty, seed, language, deadline) {
   const lang = normalizeLanguage(language);
-  const cast = await generateAiSuspects(difficulty, seed, lang);
+  const cast = await generateAiSuspects(difficulty, seed, lang, deadline);
   const base = normalizeAiBase(cast, difficulty, seed);
 
   try {
-    const clueStage = await generateAiClues(base, difficulty, seed, lang);
+    const clueStage = await generateAiClues(base, difficulty, seed, lang, deadline);
     const caseData = buildAiCase(base, clueStage, difficulty, "gemini");
     caseData.language = lang;
     caseData.contentLanguage = lang;
@@ -756,8 +757,13 @@ async function generateCase(difficulty, options = {}) {
   const language = normalizeLanguage(options.language);
   if (aiAvailable()) {
     try {
-      const aiTimeout = Math.max(15000, Number(process.env.AI_CASE_TIMEOUT_MS) || 200000);
-      const caseData = await withTimeout(generateAiCase(difficulty, `${seed}:0`, language), aiTimeout, "AI case generation");
+      const aiTimeout = Math.max(15000, Number(process.env.AI_CASE_TIMEOUT_MS) || 120000);
+      const deadline = Date.now() + aiTimeout - 5000;
+      const caseData = await withTimeout(
+        generateAiCase(difficulty, `${seed}:0`, language, deadline),
+        aiTimeout,
+        "AI case generation"
+      );
       caseData.language = language;
       caseData.contentLanguage = caseData.contentLanguage || language;
       return caseData;

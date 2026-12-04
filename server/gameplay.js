@@ -349,6 +349,7 @@ async function interrogate(caseData, { suspectId, question }) {
         temperature: 0.85,
         maxOutputTokens: 320,
         timeoutMs: 12000,
+        thinkingBudget: 0,
         maxAttempts: 1,
       });
       reply = sanitizeSuspectReply(result.text, caseData, suspect);
@@ -497,6 +498,7 @@ Return ONLY JSON:
       temperature: 0.1,
       maxOutputTokens: 700,
       timeoutMs: 15000,
+      thinkingBudget: 0,
       maxAttempts: 1,
     });
     const motiveScore = clamp(Math.round(Number(data?.motiveScore)), 0, 20);

@@ -97,7 +97,13 @@ async function requestModel({ model, system, messages, temperature, maxOutputTok
 
   const payload = await response.json();
   const parts = payload?.candidates?.[0]?.content?.parts || [];
-  const text = parts.map((part) => part.text || "").join("").trim();
+  // Gemini 2.5 can return its hidden reasoning as separate "thought" parts.
+  // Those must never reach a suspect's reply or the JSON parser.
+  const text = parts
+    .filter((part) => part && part.thought !== true)
+    .map((part) => part.text || "")
+    .join("")
+    .trim();
   if (!text) {
     throw new GeminiRequestError("Gemini returned an empty response", 502);
   }
@@ -109,11 +115,17 @@ async function generateText(options) {
   const configuredModels = Array.isArray(options.models) ? options.models.filter(Boolean) : [];
   const models = configuredModels.length ? [...new Set(configuredModels)] : getModels();
   const messages = options.messages || [{ role: "user", text: options.prompt || "" }];
+  const deadline = Number(options.deadline) > 0 ? Number(options.deadline) : 0;
   let lastError = null;
 
   const maxAttempts = options.maxAttempts ?? 1;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     for (const model of models) {
+      const remaining = deadline ? deadline - Date.now() : Infinity;
+      if (remaining <= 4000) break;
+      const timeoutMs = deadline
+        ? Math.min(Number(options.timeoutMs) || 45000, remaining)
+        : options.timeoutMs;
       try {
         return await requestModel({
           model,
@@ -122,7 +134,7 @@ async function generateText(options) {
           temperature: options.temperature ?? 0.85,
           maxOutputTokens: options.maxOutputTokens ?? 1200,
           jsonMode: options.jsonMode === true,
-          timeoutMs: options.timeoutMs,
+          timeoutMs,
           thinkingBudget: options.thinkingBudget,
         });
       } catch (error) {
@@ -141,7 +153,7 @@ async function generateText(options) {
               temperature: options.temperature ?? 0.85,
               maxOutputTokens: options.maxOutputTokens ?? 1200,
               jsonMode: false,
-              timeoutMs: options.timeoutMs,
+              timeoutMs,
               thinkingBudget: options.thinkingBudget,
             });
           } catch (retryError) {

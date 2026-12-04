@@ -42,7 +42,7 @@ Open: **http://localhost:3000**
 | `GEMINI_MODEL` | No | `gemini-flash-latest` | Gemini model for characters and judging |
 | `GEMINI_CASE_MODEL` | No | `gemini-2.5-flash-lite` | Faster model used for case generation |
 | `CASE_SECRET` | No | derived from `GEMINI_API_KEY` | Stable key that encrypts portable case tokens. Set this in production so redeploys keep old cases playable. |
-| `AI_CASE_TIMEOUT_MS` | No | `200000` | Maximum time for AI case generation before the local engine takes over |
+| `AI_CASE_TIMEOUT_MS` | No | `120000` | Maximum time for AI case generation before the local engine takes over |
 | `API_RATE_LIMIT` | No | `600` | Requests per minute per client |
 | `PORT` | No | `3000` | Local server port |
 | `NODE_ENV` | No | `development` | Runtime mode |
