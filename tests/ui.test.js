@@ -97,8 +97,8 @@ async function runLevel(level, expected) {
   assert.equal(uiSuspects.length, publicCase.suspects.length, `${level} suspect cards`);
   await shot(`${level}-suspects`);
 
-  // Evidence tab
-  await page.click('[data-tab="evidence"]');
+  // Evidence tab via the topbar clue chip
+  await page.click('[data-chip="clues"]');
   await page.waitForSelector(".evidence-card", { timeout: 10000 });
   const uiClues = await page.$$eval(".evidence-card", (els) => els.length);
   assert.equal(uiClues, expected.clues, `${level} evidence cards`);
@@ -106,8 +106,8 @@ async function runLevel(level, expected) {
   await page.waitForSelector(".evidence-card.reviewed", { timeout: 5000 });
   await shot(`${level}-evidence`);
 
-  // Interrogation
-  await page.click('[data-tab="interrogation"]');
+  // Interrogation via the topbar questions chip
+  await page.click('[data-chip="questions"]');
   await page.waitForSelector("[data-chat-form]", { timeout: 10000 });
   await page.type("#question-input", "Where were you at the time of death?");
   await page.click('[data-chat-form] button[type="submit"]');
@@ -120,9 +120,9 @@ async function runLevel(level, expected) {
   assert.ok(!/i am the killer|i killed/i.test(reply.toLowerCase()), "confession leak");
   await shot(`${level}-chat`);
 
-  // Hint behavior
-  await page.click('[data-tab="briefing"]');
-  await page.waitForSelector(".hint-box", { timeout: 10000 });
+  // Hint behavior via the topbar hints chip
+  await page.click('[data-chip="hints"]');
+  await page.waitForSelector("#hint-box", { timeout: 10000 });
   if (expected.hints === 0) {
     const hintText = await page.$eval(".hint-box", (el) => el.textContent);
     assert.match(hintText, /no hints|Hints disabled/i, `${level} should show hints disabled`);
@@ -164,6 +164,11 @@ async function runLevel(level, expected) {
   await page.waitForSelector(".evidence-chain li", { timeout: 10000 });
   const chainCount = await page.$$eval(".evidence-chain li", (els) => els.length);
   assert.ok(chainCount >= 3, "evidence chain missing");
+  const chainTextWidth = await page.$eval(".evidence-chain li > div", (el) => el.getBoundingClientRect().width);
+  assert.ok(
+    chainTextWidth > 200,
+    `clue chain text should use the full row, got ${Math.round(chainTextWidth)}px (vertical wrap bug)`
+  );
   await shot(`${level}-verdict`);
 
   // After solve, solution is visible in verdict but secrets are not leaked as raw hidden keys
@@ -178,6 +183,10 @@ async function runLevel(level, expected) {
   await page.waitForSelector(".result-hero", { timeout: 15000 });
   const verdictAgain = await page.$eval(".result-title", (el) => el.textContent.trim());
   assert.equal(verdictAgain, verdict, "solved case verdict should persist");
+  assert.equal(await page.$('[data-chip="questions"]'), null, "solved case should hide the questions chip");
+  assert.equal(await page.$('[data-chip="hints"]'), null, "solved case should hide the hints chip");
+  await page.click('[data-chip="clues"]');
+  await page.waitForSelector(".evidence-card", { timeout: 10000 });
   console.log(`[ui] ${level} ok - suspects ${publicCase.suspects.length}, clues ${publicCase.clues.length}, verdict "${verdict}", score ${score}`);
 }
 

@@ -1159,6 +1159,18 @@ select:focus-visible {
 .chip b { color: var(--text); font-weight: 600; }
 .chip.danger { color: var(--danger); border-color: rgba(208, 106, 94, 0.25); }
 .chip.danger svg { color: var(--danger); }
+.chip-btn {
+  cursor: pointer;
+  transition: color .18s ease, border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.chip-btn:hover {
+  color: var(--gold-soft);
+  border-color: rgba(201, 162, 74, 0.42);
+  background: rgba(201, 162, 74, 0.07);
+  transform: translateY(-1px);
+}
+.chip-btn:active { transform: translateY(0); }
+.chip-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .case-tabs {
   position: sticky;
@@ -1433,6 +1445,11 @@ p, h1, h2, h3, h4, li, span, strong, blockquote { overflow-wrap: break-word; }
   text-transform: uppercase;
   color: var(--gold);
   margin-bottom: 6px;
+}
+.hint-box.is-highlighted { animation: hint-focus 1.8s var(--ease) both; }
+@keyframes hint-focus {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(201, 162, 74, 0); border-color: var(--line-strong); }
+  25% { box-shadow: 0 0 0 2px rgba(201, 162, 74, 0.4), 0 0 32px rgba(201, 162, 74, 0.14); border-color: rgba(201, 162, 74, 0.55); }
 }
 
 /* --------------------------------------------------------------------------
@@ -2098,11 +2115,14 @@ p, h1, h2, h3, h4, li, span, strong, blockquote { overflow-wrap: break-word; }
 }
 .evidence-chain li::before {
   content: counter(chain, decimal-leading-zero);
+  grid-column: 1;
+  grid-row: 1;
   font-family: var(--mono);
   font-size: 0.54rem;
   color: var(--gold);
   padding-top: 2px;
 }
+.evidence-chain li > div { grid-column: 2; grid-row: 1; min-width: 0; }
 .evidence-chain strong { display: block; font-size: 0.82rem; font-weight: 500; margin-bottom: 2px; }
 .evidence-chain span { color: var(--muted-2); font-size: 0.74rem; line-height: 1.45; }
 
@@ -2408,7 +2428,7 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 }
 
 .clue-link-pulse { position: relative; }
-.clue-link-pulse::before {
+.clue-link-pulse::after {
   content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 2px;
   background: linear-gradient(180deg, var(--red-bright), var(--gold)); opacity: 0;
   animation: clue-link 1.2s var(--anim-ease) forwards; animation-delay: var(--d, 0ms);

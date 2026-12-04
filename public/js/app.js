@@ -515,6 +515,17 @@
     }
   }
 
+  function showHints() {
+    const c = MM.state.caseData;
+    if (!c || c.status === "solved") return;
+    setTab("briefing");
+    const box = document.getElementById("hint-box");
+    if (!box) return;
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    box.classList.add("is-highlighted");
+    window.setTimeout(() => box.classList.remove("is-highlighted"), 1800);
+  }
+
   /* ---------------------------------------------------------------------- */
   /* Settings / stats / share                                               */
   /* ---------------------------------------------------------------------- */
@@ -590,7 +601,7 @@
   /* ---------------------------------------------------------------------- */
 
   document.addEventListener("click", (event) => {
-    const interactive = event.target.closest("button, a.btn, .tab, .suspect-row, .question-chip, .filter-btn, .difficulty-card, .level-teaser button, .archive-row a");
+    const interactive = event.target.closest("button, a.btn, .tab, .suspect-row, .question-chip, .filter-btn, .difficulty-card, .level-teaser button, .archive-row a, .chip-btn");
     if (interactive && !interactive.disabled && interactive.getAttribute("aria-disabled") !== "true") {
       MM.audio.click();
     }
@@ -669,6 +680,9 @@
     } else if (name === "request-hint") {
       MM.audio.click();
       requestHint();
+    } else if (name === "show-hints") {
+      MM.audio.click();
+      showHints();
     } else if (name === "retry") {
       handleRoute();
     } else if (name === "open-settings") {

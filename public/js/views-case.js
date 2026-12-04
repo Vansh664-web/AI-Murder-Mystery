@@ -15,10 +15,15 @@
 
   function resourceChips(c) {
     const r = c.resources || {};
+    const solved = c.status === "solved";
     return `<div class="resource-chips">
-      <span class="chip" title="Questions remaining">${icon("chat", 12)} <b>${esc(r.questionsLeft ?? 0)}</b> questions</span>
-      <span class="chip" title="Hints remaining">${icon("hint", 12)} <b>${esc(r.hintsLeft ?? 0)}</b> hints</span>
-      <span class="chip" title="Evidence in the file">${icon("evidence", 12)} <b>${esc((c.clues || []).length)}</b> clues</span>
+      ${
+        solved
+          ? ""
+          : `<button class="chip chip-btn" type="button" data-chip="questions" data-tab="interrogation" title="Questions remaining — open interrogation">${icon("chat", 12)} <b>${esc(r.questionsLeft ?? 0)}</b> questions</button>
+             <button class="chip chip-btn" type="button" data-chip="hints" data-action="show-hints" title="Hints remaining — open the hint panel">${icon("hint", 12)} <b>${esc(r.hintsLeft ?? 0)}</b> hints</button>`
+      }
+      <button class="chip chip-btn" type="button" data-chip="clues" data-tab="evidence" title="Evidence in the file — open evidence">${icon("evidence", 12)} <b>${esc((c.clues || []).length)}</b> clues</button>
     </div>`;
   }
 
@@ -78,8 +83,8 @@
     const guidance = c.guidance || [];
     const hintPanel =
       hints <= 0
-        ? `<div class="hint-box"><div class="hint-label">${icon("lock", 12)} No hints in this level</div><p>This is the hardest level. There are no hints, so the clues must guide you.</p></div>`
-        : `<div class="hint-box">
+        ? `<div class="hint-box" id="hint-box"><div class="hint-label">${icon("lock", 12)} No hints in this level</div><p>This is the hardest level. There are no hints, so the clues must guide you.</p></div>`
+        : `<div class="hint-box" id="hint-box">
             <div class="hint-label">${icon("hint", 12)} ${esc(r.hintsLeft)} of ${esc(hints)} hints left</div>
             ${MM.state.hint ? `<p>${esc(MM.state.hint)}</p>` : `<p>Need help? Use a hint. Hints never tell you the killer.</p>`}
             <button class="btn btn-ghost btn-sm" style="margin-top:10px" type="button" data-action="request-hint" ${r.hintsLeft > 0 ? "" : "disabled"}>
